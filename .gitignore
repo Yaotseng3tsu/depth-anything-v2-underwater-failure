@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# virtual env (kept outside the repo anyway)
+vm_venv/
+.venv/
+
+# large / private data and regenerable outputs
+data/
+outputs/
+*.mp4
+*.mkv
+*.mov
+requirements_freeze.txt
+
+# keep the curated figures used by the README
+!figures/
