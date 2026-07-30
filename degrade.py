@@ -18,17 +18,29 @@ from __future__ import annotations
 import numpy as np
 
 
-def _distance_from_disp(disp: np.ndarray | None, shape) -> np.ndarray:
-    """Normalized [0,1] pseudo-distance; 0=near, 1=far. Uniform if disp is None."""
-    if disp is None:
-        return np.full(shape, 0.5, np.float32)
-    d = disp.astype(np.float32)
-    d = (d - d.min()) / max(d.max() - d.min(), 1e-6)   # 0..1, near=1 (disp high)
-    dist = 1.0 - d                                       # far = 1
-    return dist
+def build_distance(shape, mode: str = "gradient", disp: np.ndarray | None = None) -> np.ndarray:
+    """Return a normalized [0,1] pseudo-distance map (0=near, 1=far).
+
+    IMPORTANT: to avoid circularity, the default 'gradient' mode is a fixed
+    vertical scene prior (top=far, bottom=near) that is INDEPENDENT of the depth
+    network. 'uniform' is a spatially constant medium. 'model' derives the map
+    from a given disparity prediction and is provided ONLY as a control to show
+    the failure curves do not depend on this choice.
+    """
+    H, W = shape
+    if mode == "uniform":
+        return np.full((H, W), 0.5, np.float32)
+    if mode == "gradient":
+        col = np.linspace(1.0, 0.0, H, dtype=np.float32)   # far at top, near at bottom
+        return np.repeat(col[:, None], W, axis=1)
+    if mode == "model":
+        d = disp.astype(np.float32)
+        d = (d - d.min()) / max(d.max() - d.min(), 1e-6)   # near=1 (disp high)
+        return (1.0 - d).astype(np.float32)                # far = 1
+    raise ValueError(mode)
 
 
-def underwater(img: np.ndarray, s: float, disp: np.ndarray | None = None) -> np.ndarray:
+def underwater(img: np.ndarray, s: float, dist: np.ndarray | None = None) -> np.ndarray:
     """Revised underwater image formation. s in [0,1]; s=0 is the identity.
 
     I_c = J_c * exp(-beta_c * D) + B_c * (1 - exp(-beta_c * D))
@@ -39,7 +51,8 @@ def underwater(img: np.ndarray, s: float, disp: np.ndarray | None = None) -> np.
     """
     J = img.astype(np.float32) / 255.0
     H, W = J.shape[:2]
-    dist = _distance_from_disp(disp, (H, W))
+    if dist is None:
+        dist = np.full((H, W), 0.5, np.float32)           # uniform medium
     # s=0 -> beta=0, B=0 -> transmission 1 -> output == input (identity).
     beta = np.array([1.10, 0.55, 0.30], np.float32) * (5.0 * s)
     B = np.array([0.12, 0.34, 0.42], np.float32) * (1.05 * s)

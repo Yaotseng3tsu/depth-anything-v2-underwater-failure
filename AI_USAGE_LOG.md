@@ -15,6 +15,13 @@
    and a non-identity `s=0` degradation; both were fixed.
 5. **Report drafting** — drafting LaTeX prose for the RSJ template, later edited by the author.
 
+6. **Methodology hardening** — after a reviewer-style objection that the degradation's
+   depth map `D` was taken from the network's own prediction `f(B)` (circular), the
+   degradation was redesigned to use a network-independent depth, with a control
+   (`compare_depthsource.py`) confirming the failure holds for any `D`. The improvement was
+   then moved from photometric enhancement (which was shown not to help) to a blind
+   physics-informed fusion (`physics_fusion.py`).
+
 ## Parts the author revised / judged personally
 - **Experimental design decisions**: choice of target paper and its link to my own ROV
   research; deciding to use my own BlueROV2 footage (no copyright issue); accepting the

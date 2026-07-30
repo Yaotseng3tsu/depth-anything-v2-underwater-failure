@@ -21,7 +21,8 @@ for s in [0.6, 0.8]:
     agg = {k: {"delta1": [], "rmse_n": []} for k in variants}
     for rgb in bases:
         d0 = da2.predict_disparity(Image.fromarray(rgb))
-        deg = degrade.underwater(rgb, s, disp=d0)
+        dist_g = degrade.build_distance(rgb.shape[:2], "gradient")  # model-independent D
+        deg = degrade.underwater(rgb, s, dist=dist_g)
         for k, fn in variants.items():
             dd = da2.predict_disparity(Image.fromarray(fn(deg)))
             m = metrics.compare(dd, d0)

@@ -38,8 +38,9 @@ def sweep(bases, kind, variants):
     per = {v: {"delta1": [[] for _ in STR], "rmse_n": [[] for _ in STR]} for v in variants}
     for bi, rgb in enumerate(bases):
         d0 = da2.predict_disparity(Image.fromarray(rgb))
+        dist_g = degrade.build_distance(rgb.shape[:2], "gradient")  # model-INDEPENDENT D
         for si, s in enumerate(STR):
-            deg = (degrade.underwater(rgb, s, disp=d0) if kind == "underwater"
+            deg = (degrade.underwater(rgb, s, dist=dist_g) if kind == "underwater"
                    else degrade.lowlight(rgb, s))
             for v in variants:
                 dd = da2.predict_disparity(Image.fromarray(VARIANTS[v](deg)))
@@ -81,7 +82,8 @@ def qualitative_real(frame_path, tag):
 
 def synth_montage(base_rgb, tag, s=0.75):
     d0 = da2.predict_disparity(Image.fromarray(base_rgb))
-    deg = degrade.underwater(base_rgb, s, disp=d0)
+    dist_g = degrade.build_distance(base_rgb.shape[:2], "gradient")  # model-independent D
+    deg = degrade.underwater(base_rgb, s, dist=dist_g)
     fix = P.enhance(deg, dehaze=True, white_balance=False, clahe=False)
     imgs = [base_rgb, deg, da2.colorize(d0),
             da2.colorize(da2.predict_disparity(Image.fromarray(deg))),
@@ -129,10 +131,42 @@ def temporal(frame_path, tag, K=15, alpha=0.5):
             "flicker_ema": float(np.mean(ema_flk))}
 
 
+def depthsource_control(bases):
+    """Anti-circularity control: the turbidity failure curve for three choices of
+    the degradation's depth map D -- a fixed gradient (independent of the net), a
+    uniform medium, and the model's own prediction f(B). If all three fall, the
+    result does not depend on how D is obtained."""
+    modes = ["gradient", "uniform", "model"]
+    labels = {"gradient": "D = fixed gradient (independent)",
+              "uniform": "D = uniform medium", "model": "D = model f(B)"}
+    colors = {"gradient": 2, "uniform": 4, "model": 1}
+    acc = {m: [[] for _ in STR] for m in modes}
+    for rgb in bases:
+        d0 = da2.predict_disparity(Image.fromarray(rgb))
+        dmaps = {"gradient": degrade.build_distance(rgb.shape[:2], "gradient"),
+                 "uniform": degrade.build_distance(rgb.shape[:2], "uniform"),
+                 "model": degrade.build_distance(rgb.shape[:2], "model", disp=d0)}
+        for m in modes:
+            for si, s in enumerate(STR):
+                deg = degrade.underwater(rgb, s, dist=dmaps[m])
+                dd = da2.predict_disparity(Image.fromarray(deg))
+                acc[m][si].append(metrics.compare(dd, d0)["delta1"])
+    means = {m: [float(np.mean(x)) for x in acc[m]] for m in modes}
+    series = [{"x": STR, "y": means[m], "label": labels[m], "color": colors[m]} for m in modes]
+    plot.line_chart(series, "turbidity strength s", "delta<1.25 (higher=better)",
+                    "Turbidity failure does not depend on the choice of D",
+                    f"{OUT}/curve_depthsource.png")
+    print("depth-source control delta1:", {m: [round(v, 3) for v in means[m]] for m in means})
+    return means
+
+
 def main():
     bases = [load_rgb(p) for p in sorted(glob.glob("data/mkv/even_*.png"))]
     print(f"{len(bases)} base frames")
     results = {"strengths": STR, "n_bases": len(bases)}
+
+    print("== depth-source control (anti-circularity) ==")
+    results["depthsource"] = depthsource_control(bases)
 
     print("== underwater sweep =="); uw = sweep(bases, "underwater", list(VARIANTS))
     plot_sweep(uw, "underwater", list(VARIANTS)); results["underwater"] = uw
